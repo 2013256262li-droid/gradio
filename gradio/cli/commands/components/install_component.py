@@ -44,9 +44,12 @@ def _get_executable_path(
     The value of executable_path takes precedence in case the value in PATH is incorrect.
     This should give more control to the developer in case their environment is not set up correctly.
 
-    If check_3 is True, we append 3 to the executable name to give python3 priority over python (same for pip).
+    If check_3 is True (and not on Windows), we append 3 to the executable name to give python3 priority over python (same for pip).
 
-    On Windows, also checks for common extensions like .exe, .cmd, .bat.
+    On Windows:
+    - We skip the check_3 priority because python3.exe is often a Windows Store placeholder, not a real Python installation.
+    - We check for common extensions like .exe, .cmd, .bat.
+    - We prefer paths that are NOT in WindowsApps directory.
     """
     if executable_path:
         if not Path(executable_path).exists() or not Path(executable_path).is_file():
@@ -58,21 +61,33 @@ def _get_executable_path(
     path = None
     win_extensions = [".exe", ".cmd", ".bat", ".com"] if sys.platform == "win32" else []
 
-    if check_3:
-        path = shutil.which(f"{executable}3")
-        if not path and sys.platform == "win32":
+    def _is_windows_store_placeholder(p: str) -> bool:
+        if sys.platform != "win32":
+            return False
+        lower_path = p.lower()
+        return "windowsapps" in lower_path or "appdata\\local\\microsoft\\windowsapps" in lower_path.replace("/", "\\")
+
+    def _find_executable(name: str) -> str | None:
+        found = shutil.which(name)
+        if found and not _is_windows_store_placeholder(found):
+            return found
+        
+        if sys.platform == "win32":
             for ext in win_extensions:
-                path = shutil.which(f"{executable}3{ext}")
-                if path:
-                    break
+                found_ext = shutil.which(f"{name}{ext}")
+                if found_ext and not _is_windows_store_placeholder(found_ext):
+                    return found_ext
+        
+        return shutil.which(name)
+
+    if check_3 and sys.platform != "win32":
+        path = _find_executable(f"{executable}3")
 
     if not path:
-        path = shutil.which(executable)
-        if not path and sys.platform == "win32":
-            for ext in win_extensions:
-                path = shutil.which(f"{executable}{ext}")
-                if path:
-                    break
+        path = _find_executable(executable)
+
+    if not path and check_3 and sys.platform == "win32":
+        path = _find_executable(f"{executable}3")
 
     if not path:
         win_hint = ""
@@ -82,7 +97,8 @@ def _get_executable_path(
                 f"Common locations:\n"
                 f"  - Python: C:\\Python3xx\\ or %LOCALAPPDATA%\\Programs\\Python\\Python3xx\\\n"
                 f"  - Node.js/npm: C:\\Program Files\\nodejs\\\n"
-                f"After installation, restart your terminal for PATH changes to take effect."
+                f"After installation, restart your terminal for PATH changes to take effect.\n"
+                f"Note: Windows Store 'python3.exe' placeholder is automatically skipped."
             )
         raise ValueError(
             f"Could not find {executable}. "

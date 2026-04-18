@@ -1,14 +1,14 @@
 
 import gradio as gr
-from gradio_testcomponent import TestComponent
+from gradio_testcc import TestCC
 
 
-example = TestComponent().example_value()
+example = TestCC().example_value()
 
 demo = gr.Interface(
     lambda x:x,
-    TestComponent(),  # interactive version of your component
-    TestComponent(),  # static version of your component
+    TestCC(),  # interactive version of your component
+    TestCC(),  # static version of your component
     # examples=[[example]],  # uncomment this line to view the "example version" of your component
 )
 
