@@ -26,6 +26,9 @@
 	let active_thumb: "min" | "max" | null = null;
 	let show_tooltip_min = $state(false);
 	let show_tooltip_max = $state(false);
+	let hidden_range_input: HTMLInputElement;
+	let hidden_range_input_min: HTMLInputElement;
+	let hidden_range_input_max: HTMLInputElement;
 
 	let minimum_value = $derived(gradio.props.minimum ?? 0);
 	let is_range = $derived(gradio.props.range);
@@ -461,6 +464,22 @@
 				{disabled}
 			>
 				{#if is_range}
+					<input
+						type="range"
+						bind:this={hidden_range_input_min}
+						data-testid="range-input-min-hidden"
+						disabled
+						aria-hidden="true"
+						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
+					/>
+					<input
+						type="range"
+						bind:this={hidden_range_input_max}
+						data-testid="range-input-max-hidden"
+						disabled
+						aria-hidden="true"
+						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
+					/>
 					<div 
 						class="slider-range"
 						style="left: {percentage_min}%; right: {100 - percentage_max}%;"
@@ -514,6 +533,18 @@
 						{/if}
 					</div>
 				{:else}
+					<input
+						type="range"
+						bind:this={hidden_range_input}
+						data-testid="range-input"
+						min={gradio.props.minimum}
+						max={gradio.props.maximum}
+						step={gradio.props.step}
+						value={single_value ?? 0}
+						disabled
+						aria-hidden="true"
+						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
+					/>
 					<div 
 						class="slider-range single-range"
 						style="width: {single_percentage}%;"
@@ -521,7 +552,6 @@
 					
 					<div 
 						class="thumb thumb-single"
-						data-testid="range-input"
 						style="left: {single_percentage}%;"
 						role="slider"
 						aria-valuemin={gradio.props.minimum}
