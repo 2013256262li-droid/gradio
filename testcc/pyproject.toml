@@ -7,7 +7,7 @@ requires = [
 build-backend = "hatchling.build"
 
 [project]
-name = "gradio_testcomponent"
+name = "gradio_testcc"
 version = "0.0.1"
 description = "Python library for easily interacting with trained machine learning models"
 readme = "README.md"
@@ -48,7 +48,7 @@ classifiers = [
 dev = ["build", "twine"]
 
 [tool.hatch.build]
-artifacts = ["/backend/gradio_testcomponent/templates", "*.pyi"]
+artifacts = ["/backend/gradio_testcc/templates", "*.pyi"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["/backend/gradio_testcomponent"]
+packages = ["/backend/gradio_testcc"]
