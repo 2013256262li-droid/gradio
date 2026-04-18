@@ -4,6 +4,7 @@
 		type UndoRetryData,
 		type EditData,
 		is_last_bot_message,
+		is_last_message,
 		group_messages,
 		load_components,
 		get_components_from_messages
@@ -32,6 +33,7 @@
 	import Pending from "./Pending.svelte";
 	import { ShareError } from "@gradio/utils";
 	import { Gradio } from "@gradio/utils";
+	import type { LoadingStatus } from "@gradio/statustracker";
 
 	import Examples from "./Examples.svelte";
 
@@ -96,6 +98,7 @@
 	export let allow_tags: string[] | boolean = false;
 	export let watermark: string | null = null;
 	export let show_progress: "full" | "minimal" | "hidden" = "full";
+	export let loading_status: LoadingStatus | null = null;
 
 	let target: HTMLElement | null = null;
 	let edit_index: number | null = null;
@@ -324,7 +327,12 @@
 					{allow_tags}
 					{watermark}
 					show_like={role === "user" ? likeable && like_user_message : likeable}
-					show_retry={_retryable && is_last_bot_message(messages, value)}
+					show_retry={
+						_retryable &&
+						(is_last_bot_message(messages, value) ||
+							(loading_status?.status === "error" &&
+								is_last_message(messages, value)))
+					}
 					show_undo={_undoable && is_last_bot_message(messages, value)}
 					show_edit={editable === "all" ||
 						(editable == "user" &&

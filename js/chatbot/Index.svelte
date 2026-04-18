@@ -28,6 +28,13 @@
 			? "hidden"
 			: "minimal";
 	});
+
+	let is_loading = $derived(
+		gradio.shared.loading_status?.status === "pending" ||
+			gradio.shared.loading_status?.status === "generating"
+	);
+
+	let has_error = $derived(gradio.shared.loading_status?.status === "error");
 </script>
 
 <Block
@@ -137,6 +144,7 @@
 			allow_file_downloads={gradio.props.allow_file_downloads}
 			allow_tags={gradio.props.allow_tags}
 			watermark={gradio.props.watermark}
+			loading_status={gradio.shared.loading_status}
 		/>
 	</div>
 </Block>

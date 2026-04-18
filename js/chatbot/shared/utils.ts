@@ -257,6 +257,17 @@ export function is_last_bot_message(
 	return is_last && is_bot;
 }
 
+export function is_last_message(
+	messages: NormalisedMessage[],
+	all_messages: NormalisedMessage[]
+): boolean {
+	const last_index = messages[messages.length - 1].index;
+	return (
+		JSON.stringify(last_index) ===
+		JSON.stringify(all_messages[all_messages.length - 1].index)
+	);
+}
+
 export function group_messages(
 	messages: NormalisedMessage[],
 	display_consecutive_in_same_bubble = true
