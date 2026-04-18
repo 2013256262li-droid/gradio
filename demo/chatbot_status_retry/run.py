@@ -3,6 +3,20 @@ import random
 import gradio as gr
 
 
+def get_message_text(message_dict: dict) -> str:
+    """Extract text content from a message dictionary, handling both formats."""
+    content = message_dict.get("content", "")
+    if isinstance(content, str):
+        return content
+    elif isinstance(content, list):
+        text_parts = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                text_parts.append(item.get("text", ""))
+        return "".join(text_parts)
+    return str(content)
+
+
 def respond_with_status(
     message: str,
     history: list[dict],
@@ -18,7 +32,10 @@ def respond_with_status(
     if not history:
         history = []
     
-    history.append({"role": "user", "content": message})
+    history.append({
+        "role": "user",
+        "content": [{"type": "text", "text": message}]
+    })
     
     yield history
     
@@ -27,17 +44,20 @@ def respond_with_status(
     if should_fail:
         yield history + [{
             "role": "assistant",
-            "content": "Processing...",
+            "content": [{"type": "text", "text": "Processing..."}],
             "metadata": {"status": "pending"}
         }]
         time.sleep(0.5)
         
         raise Exception("Network error: Failed to connect to API. Please try again.")
     
-    response = {"role": "assistant", "content": ""}
+    response = {
+        "role": "assistant",
+        "content": [{"type": "text", "text": ""}]
+    }
     
     for char in f"Echo: {message} ":
-        response["content"] += char
+        response["content"][0]["text"] += char
         yield history + [response]
         time.sleep(0.05)
     
@@ -48,20 +68,37 @@ def respond_with_status(
     additional_text += "- Complete: Response finished\n"
     
     for char in additional_text:
-        response["content"] += char
+        response["content"][0]["text"] += char
         yield history + [response]
         time.sleep(0.03)
 
 
 def handle_undo(history, undo_data: gr.UndoData):
     """Handle undo action - restore the last user message to the textbox"""
-    return history[:undo_data.index], history[undo_data.index]['content'][0]["text"]
+    if not history:
+        return [], ""
+    
+    index = undo_data.index
+    if isinstance(index, (list, tuple)):
+        index = index[0]
+    
+    last_user_msg = history[index]
+    text = get_message_text(last_user_msg)
+    
+    return history[:index], text
 
 
 def handle_retry(history, retry_data: gr.RetryData):
     """Handle retry action - retry the last failed message"""
-    new_history = history[:retry_data.index]
-    previous_prompt = history[retry_data.index]['content'][0]["text"]
+    if not history:
+        return history
+    
+    index = retry_data.index
+    if isinstance(index, (list, tuple)):
+        index = index[0]
+    
+    new_history = history[:index]
+    previous_prompt = get_message_text(history[index])
     yield from respond_with_status(previous_prompt, new_history, should_fail=False, delay=1.5)
 
 

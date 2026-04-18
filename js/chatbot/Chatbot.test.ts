@@ -6,6 +6,7 @@ import {
 	group_messages,
 	normalise_messages,
 	is_last_bot_message,
+	is_last_message,
 	all_text,
 	get_thought_content
 } from "./shared/utils";
@@ -962,6 +963,78 @@ describe("is_last_bot_message utility", () => {
 		];
 
 		expect(is_last_bot_message([msgs[1]], msgs)).toBe(false);
+	});
+});
+
+describe("is_last_message utility", () => {
+	test("returns true for the last message group (bot)", () => {
+		const msgs: NormalisedMessage[] = [
+			{
+				role: "user",
+				content: "Hi",
+				type: "text",
+				index: 0,
+				metadata: { title: null }
+			},
+			{
+				role: "assistant",
+				content: "Hello",
+				type: "text",
+				index: 1,
+				metadata: { title: null }
+			}
+		];
+
+		expect(is_last_message([msgs[1]], msgs)).toBe(true);
+	});
+
+	test("returns true for the last message group (user)", () => {
+		const msgs: NormalisedMessage[] = [
+			{
+				role: "assistant",
+				content: "Hello",
+				type: "text",
+				index: 0,
+				metadata: { title: null }
+			},
+			{
+				role: "user",
+				content: "Hi",
+				type: "text",
+				index: 1,
+				metadata: { title: null }
+			}
+		];
+
+		expect(is_last_message([msgs[1]], msgs)).toBe(true);
+	});
+
+	test("returns false for non-last message group", () => {
+		const msgs: NormalisedMessage[] = [
+			{
+				role: "user",
+				content: "Hi",
+				type: "text",
+				index: 0,
+				metadata: { title: null }
+			},
+			{
+				role: "assistant",
+				content: "Hello",
+				type: "text",
+				index: 1,
+				metadata: { title: null }
+			},
+			{
+				role: "user",
+				content: "Thanks",
+				type: "text",
+				index: 2,
+				metadata: { title: null }
+			}
+		];
+
+		expect(is_last_message([msgs[1]], msgs)).toBe(false);
 	});
 });
 
