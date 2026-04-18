@@ -14,6 +14,9 @@
 	const INITIAL_VALUE = gradio.props.value;
 	let old_value = $state(gradio.props.value);
 
+	let range_input: HTMLInputElement;
+	let number_input: HTMLInputElement;
+
 	let slider_track: HTMLDivElement;
 	let thumb_min: HTMLDivElement;
 	let thumb_max: HTMLDivElement;
@@ -26,9 +29,6 @@
 	let active_thumb: "min" | "max" | null = null;
 	let show_tooltip_min = $state(false);
 	let show_tooltip_max = $state(false);
-	let hidden_range_input: HTMLInputElement;
-	let hidden_range_input_min: HTMLInputElement;
-	let hidden_range_input_max: HTMLInputElement;
 
 	let minimum_value = $derived(gradio.props.minimum ?? 0);
 	let is_range = $derived(gradio.props.range);
@@ -58,6 +58,19 @@
 		return gradio.props.value as number;
 	});
 
+	let percentage = $derived.by(() => {
+		if (is_range || single_value === null) return 0;
+		const min = gradio.props.minimum;
+		const max = gradio.props.maximum;
+		const val = single_value;
+		if (val > max) {
+			return 100;
+		} else if (val < min) {
+			return 0;
+		}
+		return ((val - min) / (max - min)) * 100;
+	});
+
 	let percentage_min = $derived.by(() => {
 		const min = gradio.props.minimum;
 		const max = gradio.props.maximum;
@@ -70,39 +83,26 @@
 		return ((current_max - min) / (max - min)) * 100;
 	});
 
-	let single_percentage = $derived.by(() => {
-		if (single_value === null) return 0;
-		const min = gradio.props.minimum;
-		const max = gradio.props.maximum;
-		return ((single_value - min) / (max - min)) * 100;
+	$effect(() => {
+		if (!is_range && gradio.props.value != null && range_input) {
+			range_input.style.setProperty("--range_progress", `${percentage}%`);
+			range_input.value = (gradio.props.value as number).toString();
+		}
 	});
-
-	function snap_to_step(value: number): number {
-		const step = gradio.props.step;
-		const min = gradio.props.minimum;
-		const stepped = Math.round((value - min) / step) * step + min;
-		return Math.max(min, Math.min(gradio.props.maximum, stepped));
-	}
-
-	function value_from_percentage(percentage: number): number {
-		const min = gradio.props.minimum;
-		const max = gradio.props.maximum;
-		return min + (percentage / 100) * (max - min);
-	}
 
 	async function handle_change() {
 		await tick();
 		gradio.dispatch("change");
 	}
 
-	async function handle_release(): Promise<void> {
+	async function handle_release(e: MouseEvent): Promise<void> {
 		await tick();
 		gradio.dispatch("release", gradio.props.value);
 		active_thumb = null;
 	}
 
 	function clamp_single(): void {
-		if (single_value === null) return;
+		if (is_range) return;
 		gradio.dispatch("release", gradio.props.value);
 		gradio.props.value = Math.min(
 			Math.max(gradio.props.value as number, gradio.props.minimum),
@@ -146,12 +146,25 @@
 		gradio.dispatch("input");
 	}
 
+	function snap_to_step(value: number): number {
+		const step = gradio.props.step;
+		const min = gradio.props.minimum;
+		const stepped = Math.round((value - min) / step) * step + min;
+		return Math.max(min, Math.min(gradio.props.maximum, stepped));
+	}
+
+	function value_from_percentage(percentage: number): number {
+		const min = gradio.props.minimum;
+		const max = gradio.props.maximum;
+		return min + (percentage / 100) * (max - min);
+	}
+
 	function get_track_client_rect(): DOMRect {
 		return slider_track.getBoundingClientRect();
 	}
 
 	function update_from_pointer(e: MouseEvent | TouchEvent): void {
-		if (disabled) return;
+		if (disabled || !is_range) return;
 		const rect = get_track_client_rect();
 		let clientX: number;
 		if ("touches" in e) {
@@ -159,10 +172,10 @@
 		} else {
 			clientX = e.clientX;
 		}
-		const percentage = ((clientX - rect.left) / rect.width) * 100;
-		let value = snap_to_step(value_from_percentage(percentage));
+		const percentage_val = ((clientX - rect.left) / rect.width) * 100;
+		let value = snap_to_step(value_from_percentage(percentage_val));
 
-		if (is_range && active_thumb) {
+		if (active_thumb) {
 			const [current_min_val, current_max_val] = gradio.props.value as [number, number];
 			if (active_thumb === "min") {
 				value = Math.min(value, current_max_val - gradio.props.step);
@@ -171,37 +184,31 @@
 				value = Math.max(value, current_min_val + gradio.props.step);
 				gradio.props.value = [current_min_val, value];
 			}
-		} else if (!is_range) {
-			gradio.props.value = value;
 		}
 		handle_input();
 	}
 
 	function handle_track_click(e: MouseEvent): void {
-		if (disabled) return;
+		if (disabled || !is_range) return;
 		const rect = get_track_client_rect();
-		const percentage = ((e.clientX - rect.left) / rect.width) * 100;
-		const value = snap_to_step(value_from_percentage(percentage));
+		const percentage_val = ((e.clientX - rect.left) / rect.width) * 100;
+		const value = snap_to_step(value_from_percentage(percentage_val));
 
-		if (is_range) {
-			const [current_min_val, current_max_val] = gradio.props.value as [number, number];
-			const dist_to_min = Math.abs(value - current_min_val);
-			const dist_to_max = Math.abs(value - current_max_val);
-			
-			if (dist_to_min <= dist_to_max) {
-				active_thumb = "min";
-				const new_min = Math.min(value, current_max_val - gradio.props.step);
-				gradio.props.value = [new_min, current_max_val];
-			} else {
-				active_thumb = "max";
-				const new_max = Math.max(value, current_min_val + gradio.props.step);
-				gradio.props.value = [current_min_val, new_max];
-			}
+		const [current_min_val, current_max_val] = gradio.props.value as [number, number];
+		const dist_to_min = Math.abs(value - current_min_val);
+		const dist_to_max = Math.abs(value - current_max_val);
+		
+		if (dist_to_min <= dist_to_max) {
+			active_thumb = "min";
+			const new_min = Math.min(value, current_max_val - gradio.props.step);
+			gradio.props.value = [new_min, current_max_val];
 		} else {
-			gradio.props.value = value;
+			active_thumb = "max";
+			const new_max = Math.max(value, current_min_val + gradio.props.step);
+			gradio.props.value = [current_min_val, new_max];
 		}
 		handle_input();
-		handle_release();
+		handle_release(e);
 	}
 
 	function handle_pointer_down_min(e: PointerEvent): void {
@@ -218,12 +225,6 @@
 		show_tooltip_max = true;
 	}
 
-	function handle_pointer_down_single(e: PointerEvent): void {
-		if (disabled) return;
-		(e.target as HTMLElement).setPointerCapture(e.pointerId);
-		active_thumb = "max";
-	}
-
 	function handle_pointer_move(e: PointerEvent): void {
 		if (!active_thumb) return;
 		update_from_pointer(e);
@@ -234,7 +235,7 @@
 		(e.target as HTMLElement).releasePointerCapture(e.pointerId);
 		show_tooltip_min = false;
 		show_tooltip_max = false;
-		handle_release();
+		handle_release(e);
 	}
 
 	function handle_keydown_min(e: KeyboardEvent): void {
@@ -274,81 +275,48 @@
 		handle_input();
 	}
 
-	function handle_keydown_max(e: KeyboardEvent): void {
+	function handle_keydown_max_range(e: KeyboardEvent): void {
 		if (disabled) return;
 		const step = gradio.props.step;
+		let [min_val, max_val] = gradio.props.value as [number, number];
 		
-		if (is_range) {
-			let [min_val, max_val] = gradio.props.value as [number, number];
-			
-			if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-				e.preventDefault();
-				max_val = snap_to_step(max_val - step);
-				max_val = Math.max(min_val + step, max_val);
-			} else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-				e.preventDefault();
-				max_val = snap_to_step(max_val + step);
-				max_val = Math.min(gradio.props.maximum, max_val);
-			} else if (e.key === "Home") {
-				e.preventDefault();
-				max_val = min_val + step;
-			} else if (e.key === "End") {
-				e.preventDefault();
-				max_val = gradio.props.maximum;
-			} else if (e.key === "PageUp") {
-				e.preventDefault();
-				const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
-				max_val = snap_to_step(max_val + large_step);
-				max_val = Math.min(gradio.props.maximum, max_val);
-			} else if (e.key === "PageDown") {
-				e.preventDefault();
-				const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
-				max_val = snap_to_step(max_val - large_step);
-				max_val = Math.max(min_val + step, max_val);
-			} else {
-				return;
-			}
-			
-			gradio.props.value = [min_val, max_val];
+		if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+			e.preventDefault();
+			max_val = snap_to_step(max_val - step);
+			max_val = Math.max(min_val + step, max_val);
+		} else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+			e.preventDefault();
+			max_val = snap_to_step(max_val + step);
+			max_val = Math.min(gradio.props.maximum, max_val);
+		} else if (e.key === "Home") {
+			e.preventDefault();
+			max_val = min_val + step;
+		} else if (e.key === "End") {
+			e.preventDefault();
+			max_val = gradio.props.maximum;
+		} else if (e.key === "PageUp") {
+			e.preventDefault();
+			const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
+			max_val = snap_to_step(max_val + large_step);
+			max_val = Math.min(gradio.props.maximum, max_val);
+		} else if (e.key === "PageDown") {
+			e.preventDefault();
+			const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
+			max_val = snap_to_step(max_val - large_step);
+			max_val = Math.max(min_val + step, max_val);
 		} else {
-			let value = gradio.props.value as number;
-			
-			if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-				e.preventDefault();
-				value = snap_to_step(value - step);
-				value = Math.max(gradio.props.minimum, value);
-			} else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-				e.preventDefault();
-				value = snap_to_step(value + step);
-				value = Math.min(gradio.props.maximum, value);
-			} else if (e.key === "Home") {
-				e.preventDefault();
-				value = gradio.props.minimum;
-			} else if (e.key === "End") {
-				e.preventDefault();
-				value = gradio.props.maximum;
-			} else if (e.key === "PageUp") {
-				e.preventDefault();
-				const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
-				value = snap_to_step(value + large_step);
-				value = Math.min(gradio.props.maximum, value);
-			} else if (e.key === "PageDown") {
-				e.preventDefault();
-				const large_step = (gradio.props.maximum - gradio.props.minimum) * 0.1;
-				value = snap_to_step(value - large_step);
-				value = Math.max(gradio.props.minimum, value);
-			} else {
-				return;
-			}
-			
-			gradio.props.value = value;
+			return;
 		}
 		
+		gradio.props.value = [min_val, max_val];
 		handle_input();
 	}
 
-	function handle_keyup(): void {
-		handle_release();
+	function handle_keyup_range(e: KeyboardEvent): void {
+		const nav_keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+		if (nav_keys.includes(e.key)) {
+			handle_release(e as unknown as MouseEvent);
+		}
 	}
 
 	function format_value(val: number): string {
@@ -432,12 +400,14 @@
 						data-testid="number-input"
 						type="number"
 						bind:value={gradio.props.value}
+						bind:this={number_input}
 						min={gradio.props.minimum}
 						max={gradio.props.maximum}
 						on:input={handle_input}
 						on:blur={clamp_single}
 						step={gradio.props.step}
 						{disabled}
+						on:pointerup={handle_release}
 					/>
 				{/if}
 				{#if gradio.props.buttons?.includes("reset") ?? true}
@@ -457,29 +427,13 @@
 		<div class="slider_input_container">
 			<span class="min_value" data-testid="min-value">{minimum_value}</span>
 			
-			<div 
-				class="slider-track"
-				bind:this={slider_track}
-				on:pointerdown={handle_track_click}
-				{disabled}
-			>
-				{#if is_range}
-					<input
-						type="range"
-						bind:this={hidden_range_input_min}
-						data-testid="range-input-min-hidden"
-						disabled
-						aria-hidden="true"
-						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
-					/>
-					<input
-						type="range"
-						bind:this={hidden_range_input_max}
-						data-testid="range-input-max-hidden"
-						disabled
-						aria-hidden="true"
-						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
-					/>
+			{#if is_range}
+				<div 
+					class="slider-track"
+					bind:this={slider_track}
+					on:pointerdown={handle_track_click}
+					{disabled}
+				>
 					<div 
 						class="slider-range"
 						style="left: {percentage_min}%; right: {100 - percentage_max}%;"
@@ -500,7 +454,7 @@
 						on:pointermove={handle_pointer_move}
 						on:pointerup={handle_pointer_up}
 						on:keydown={handle_keydown_min}
-						on:keyup={handle_keyup}
+						on:keyup={handle_keyup_range}
 						on:focus={() => show_tooltip_min = true}
 						on:blur={() => show_tooltip_min = false}
 					>
@@ -523,8 +477,8 @@
 						on:pointerdown={handle_pointer_down_max}
 						on:pointermove={handle_pointer_move}
 						on:pointerup={handle_pointer_up}
-						on:keydown={handle_keydown_max}
-						on:keyup={handle_keyup}
+						on:keydown={handle_keydown_max_range}
+						on:keyup={handle_keyup_range}
 						on:focus={() => show_tooltip_max = true}
 						on:blur={() => show_tooltip_max = false}
 					>
@@ -532,41 +486,24 @@
 							<div class="tooltip">{format_value(current_max)}</div>
 						{/if}
 					</div>
-				{:else}
-					<input
-						type="range"
-						bind:this={hidden_range_input}
-						data-testid="range-input"
-						min={gradio.props.minimum}
-						max={gradio.props.maximum}
-						step={gradio.props.step}
-						value={single_value ?? 0}
-						disabled
-						aria-hidden="true"
-						style="position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0;"
-					/>
-					<div 
-						class="slider-range single-range"
-						style="width: {single_percentage}%;"
-					/>
-					
-					<div 
-						class="thumb thumb-single"
-						style="left: {single_percentage}%;"
-						role="slider"
-						aria-valuemin={gradio.props.minimum}
-						aria-valuemax={gradio.props.maximum}
-						aria-valuenow={single_value ?? 0}
-						aria-label={`range slider for ${gradio.shared.label}`}
-						tabindex={disabled ? -1 : 0}
-						on:pointerdown={handle_pointer_down_single}
-						on:pointermove={handle_pointer_move}
-						on:pointerup={handle_pointer_up}
-						on:keydown={handle_keydown_max}
-						on:keyup={handle_keyup}
-					/>
-				{/if}
-			</div>
+				</div>
+			{:else}
+				<input
+					type="range"
+					{id}
+					name="cowbell"
+					data-testid="range-input"
+					bind:value={gradio.props.value}
+					bind:this={range_input}
+					min={gradio.props.minimum}
+					max={gradio.props.maximum}
+					on:input={handle_input}
+					step={gradio.props.step}
+					{disabled}
+					on:pointerup={handle_release}
+					aria-label={`range slider for ${gradio.shared.label}`}
+				/>
+			{/if}
 			
 			<span class="max_value" data-testid="max-value"
 				>{gradio.props.maximum}</span
@@ -606,6 +543,69 @@
 		gap: var(--size-2);
 	}
 
+	input[type="range"] {
+		-webkit-appearance: none;
+		appearance: none;
+		width: 100%;
+		cursor: pointer;
+		outline: none;
+		border-radius: var(--radius-xl);
+		min-width: var(--size-28);
+		background: transparent;
+	}
+
+	input[type="range"]::-webkit-slider-runnable-track {
+		height: var(--size-2);
+		background: var(--neutral-200);
+		border-radius: var(--radius-xl);
+	}
+
+	input[type="range"]::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		appearance: none;
+		height: var(--size-4);
+		width: var(--size-4);
+		background-color: white;
+		border-radius: 50%;
+		margin-top: -5px;
+		box-shadow:
+			0 0 0 1px rgba(247, 246, 246, 0.739),
+			1px 1px 4px rgba(0, 0, 0, 0.1);
+	}
+
+	input[type="range"]::-webkit-slider-runnable-track {
+		background: linear-gradient(
+			to right,
+			var(--slider-color) var(--range_progress),
+			var(--neutral-200) var(--range_progress)
+		);
+	}
+
+	input[type="range"]::-moz-range-track {
+		height: var(--size-2);
+		background: var(--neutral-200);
+		border-radius: var(--radius-xl);
+	}
+
+	input[type="range"]::-moz-range-thumb {
+		appearance: none;
+		height: var(--size-4);
+		width: var(--size-4);
+		background-color: white;
+		border-radius: 50%;
+		border: none;
+		margin-top: calc(-1 * (var(--size-4) - var(--size-2)) / 2);
+		box-shadow:
+			0 0 0 1px rgba(247, 246, 246, 0.739),
+			1px 1px 4px rgba(0, 0, 0, 0.1);
+	}
+
+	input[type="range"]::-moz-range-progress {
+		height: var(--size-2);
+		background-color: var(--slider-color);
+		border-radius: var(--radius-xl);
+	}
+
 	.slider-track {
 		position: relative;
 		width: 100%;
@@ -627,10 +627,6 @@
 		height: 100%;
 		background-color: var(--slider-color);
 		border-radius: var(--radius-xl);
-	}
-
-	.single-range {
-		left: 0;
 	}
 
 	.thumb {
@@ -738,6 +734,20 @@
 		color: var(--input-placeholder-color);
 	}
 
+	input[type="range"][disabled] {
+		opacity: 0.6;
+	}
+
+	input[type="range"][disabled]::-webkit-slider-thumb,
+	input[type="range"][disabled]::-moz-range-thumb,
+	input[type="range"][disabled]::-ms-thumb,
+	input[type="range"][disabled]::-webkit-slider-thumb:hover,
+	input[type="range"][disabled]::-moz-range-thumb:hover,
+	input[type="range"][disabled]::-moz-range-track:hover {
+		background-color: var(--body-text-color-subdued);
+		cursor: not-allowed;
+	}
+
 	.min_value,
 	.max_value {
 		font-size: var(--text-sm);
@@ -794,7 +804,7 @@
 		border-radius: 0;
 		padding: var(--size-1) var(--size-2);
 		height: 100%;
-		min-width: var(--size-12);
+		min-width: var(--size-14);
 		font-size: var(--text-sm);
 	}
 
@@ -804,6 +814,7 @@
 
 	.tab-like-container input[type="number"]:focus {
 		box-shadow: inset 0 0 0 1px var(--color-accent);
+		border-radius: 3px 0 0px 3px;
 	}
 
 	.reset-button {
