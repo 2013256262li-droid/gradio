@@ -4,7 +4,7 @@ import gradio as gr
 
 
 def get_message_text(message_dict: dict) -> str:
-    """Extract text content from a message dictionary, handling both formats."""
+    """Extract text content from a message dictionary."""
     content = message_dict.get("content", "")
     if isinstance(content, str):
         return content
@@ -34,7 +34,7 @@ def respond_with_status(
     
     history.append({
         "role": "user",
-        "content": [{"type": "text", "text": message}]
+        "content": message
     })
     
     yield history
@@ -44,8 +44,8 @@ def respond_with_status(
     if should_fail:
         yield history + [{
             "role": "assistant",
-            "content": [{"type": "text", "text": "Processing..."}],
-            "metadata": {"status": "pending"}
+            "content": "Processing...",
+            "metadata": {"title": "Pending", "status": "pending"}
         }]
         time.sleep(0.5)
         
@@ -53,11 +53,11 @@ def respond_with_status(
     
     response = {
         "role": "assistant",
-        "content": [{"type": "text", "text": ""}]
+        "content": ""
     }
     
     for char in f"Echo: {message} ":
-        response["content"][0]["text"] += char
+        response["content"] += char
         yield history + [response]
         time.sleep(0.05)
     
@@ -68,7 +68,7 @@ def respond_with_status(
     additional_text += "- Complete: Response finished\n"
     
     for char in additional_text:
-        response["content"][0]["text"] += char
+        response["content"] += char
         yield history + [response]
         time.sleep(0.03)
 
@@ -91,7 +91,8 @@ def handle_undo(history, undo_data: gr.UndoData):
 def handle_retry(history, retry_data: gr.RetryData):
     """Handle retry action - retry the last failed message"""
     if not history:
-        return history
+        yield history
+        return
     
     index = retry_data.index
     if isinstance(index, (list, tuple)):
@@ -130,7 +131,6 @@ with gr.Blocks(title="Chat Status & Retry Demo") as demo:
         with gr.Column(scale=3):
             chatbot = gr.Chatbot(
                 label="Chat",
-                type="messages",
                 avatar_images=(
                     None,
                     "https://em-content.zobj.net/source/twitter/376/robot_1f916.png",
