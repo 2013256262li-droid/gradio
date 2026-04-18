@@ -22,6 +22,26 @@ from gradio.cli.commands.display import LivePanelDisplay
 gradio_template_path = Path(gradio.__file__).parent / "templates" / "frontend"  # type: ignore
 
 
+def _check_gradio_template_path():
+    if not gradio_template_path.exists():
+        raise ValueError(
+            f"Gradio frontend template directory not found: {gradio_template_path}\n\n"
+            f"This usually happens when you:\n"
+            f"  1. Installed Gradio from source (pip install -e .) without building the frontend\n"
+            f"  2. Or you are developing Gradio itself\n\n"
+            f"[bold][orange3]Solutions:[/][/]\n"
+            f"\n"
+            f"Option 1: If you want to develop custom components, install Gradio from pip:\n"
+            f"  [cyan]pip uninstall gradio[/]\n"
+            f"  [cyan]pip install gradio[/]\n\n"
+            f"Option 2: If you are developing Gradio itself, build the frontend first:\n"
+            f"  On Windows: [cyan]scripts\\build_frontend.bat[/]\n"
+            f"  On Linux/Mac: [cyan]bash scripts/build_frontend.sh[/]\n\n"
+            f"Option 3: To skip frontend build, use: [cyan]--no-build-frontend[/]\n\n"
+            f"[dim]Note: Building the frontend requires Node.js 20+ and pnpm.[/]"
+        )
+
+
 def _build(
     path: Annotated[
         Path, typer.Argument(help="The directory of the custom component.")
@@ -124,6 +144,7 @@ def _build(
             )
 
         if build_frontend:
+            _check_gradio_template_path()
             live.update(":art: Building frontend")
             component_directory = path.resolve()
 

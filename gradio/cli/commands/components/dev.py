@@ -15,6 +15,25 @@ from gradio.cli.commands.components.install_component import _get_executable_pat
 gradio_template_path = Path(gradio.__file__).parent / "templates" / "frontend"  # type: ignore
 
 
+def _check_gradio_template_path():
+    if not gradio_template_path.exists():
+        raise ValueError(
+            f"Gradio frontend template directory not found: {gradio_template_path}\n\n"
+            f"This usually happens when you:\n"
+            f"  1. Installed Gradio from source (pip install -e .) without building the frontend\n"
+            f"  2. Or you are developing Gradio itself\n\n"
+            f"[bold][orange3]Solutions:[/][/]\n"
+            f"\n"
+            f"Option 1: If you want to develop custom components, install Gradio from pip:\n"
+            f"  [cyan]pip uninstall gradio[/]\n"
+            f"  [cyan]pip install gradio[/]\n\n"
+            f"Option 2: If you are developing Gradio itself, build the frontend first:\n"
+            f"  On Windows: [cyan]scripts\\build_frontend.bat[/]\n"
+            f"  On Linux/Mac: [cyan]bash scripts/build_frontend.sh[/]\n\n"
+            f"[dim]Note: Building the frontend requires Node.js 20+ and pnpm.[/]"
+        )
+
+
 def _dev(
     app: Annotated[
         Path,
@@ -47,6 +66,7 @@ def _dev(
         ),
     ] = None,
 ):
+    _check_gradio_template_path()
     custom_component_analytics(
         "dev",
         None,
