@@ -153,4 +153,5 @@ export interface ChatbotProps {
 	}[];
 	_retryable: boolean;
 	_undoable: boolean;
+	loading_status: LoadingStatus;
 }
