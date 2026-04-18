@@ -134,6 +134,14 @@ export interface ComponentConfig {
 	optimizeDeps: object;
 }
 
+function to_file_url(path: string): string {
+	const posix_path = to_posix(path);
+	if (posix_path.startsWith("/")) {
+		return `file://${posix_path}`;
+	}
+	return `file:///${posix_path}`;
+}
+
 async function generate_imports(
 	component_dir: string,
 	root: string,
@@ -170,7 +178,7 @@ async function generate_imports(
 				fs.existsSync(join(component.frontend_dir, "gradio.config.js"))
 			) {
 				const m = await import(
-					join("file://" + component.frontend_dir, "gradio.config.js")
+					to_file_url(join(component.frontend_dir, "gradio.config.js"))
 				);
 
 				component_config.plugins = m.default.plugins || [];

@@ -74,8 +74,13 @@ def _build(
             importlib.import_module(package_name)  # type: ignore
         except ModuleNotFoundError as e:
             raise ValueError(
-                f"Your custom component package ({package_name}) is not installed! "
-                "Please install it with the gradio cc install command before building it."
+                f"Your custom component package ({package_name}) is not installed!\n"
+                f"Please install it in development mode first:\n"
+                f"  [cyan]gradio cc install[/]\n\n"
+                f"Or manually:\n"
+                f"  [cyan]pip install -e .[dev][/]\n\n"
+                f"This is required before building because the build process needs to\n"
+                f"inspect your component's Python code to generate proper artifacts."
             ) from e
         if bump_version:
             pyproject_toml = parse((path / "pyproject.toml").read_text())
@@ -124,8 +129,13 @@ def _build(
 
             node = shutil.which("node")
             if not node:
+                node = shutil.which("node.exe")
+            if not node:
                 raise ValueError(
-                    "node must be installed in order to run build command."
+                    "Node.js must be installed to build the frontend.\n"
+                    "Please install Node.js 20+ from https://nodejs.org/\n"
+                    "On Windows, after installation, restart your terminal.\n\n"
+                    "To skip frontend build, use: --no-build-frontend"
                 )
 
             gradio_node_path = subprocess.run(
@@ -136,8 +146,16 @@ def _build(
             )
 
             if gradio_node_path.returncode != 0:
+                error_msg = gradio_node_path.stderr.decode("utf-8", errors="replace").strip()
                 raise ValueError(
-                    "Could not find `@gradio/preview`. Run `npm i -D @gradio/preview` in your frontend folder."
+                    f"Could not find `@gradio/preview` in the frontend dependencies.\n\n"
+                    f"Please ensure you have installed the dependencies:\n"
+                    f"  [cyan]cd {component_directory / 'frontend'}[/]\n"
+                    f"  [cyan]npm install[/]\n\n"
+                    f"Or run from your component directory:\n"
+                    f"  [cyan]gradio cc install[/]\n\n"
+                    f"To skip frontend build, use: --no-build-frontend\n\n"
+                    f"Error details: {error_msg if error_msg else 'N/A'}"
                 )
 
             gradio_node_path = gradio_node_path.stdout.decode("utf-8").strip()

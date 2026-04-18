@@ -98,7 +98,22 @@ async function run(): Promise<void> {
 }
 
 function kill_process(process: ChildProcess): void {
-	process.kill("SIGKILL");
+	try {
+		if (process.exitCode === null) {
+			process.kill("SIGTERM");
+			setTimeout(() => {
+				if (process.exitCode === null) {
+					process.kill();
+				}
+			}, 2000);
+		}
+	} catch (e) {
+		try {
+			process.kill();
+		} catch (e2) {
+			// Process already terminated
+		}
+	}
 }
 
 export { create_server };
