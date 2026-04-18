@@ -6,23 +6,27 @@ import json
 import math
 import random
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Tuple, Union
 
 from gradio_client.documentation import document
 
 from gradio.components.base import Component, FormComponent
 from gradio.components.number import Number
 from gradio.events import Events
+from gradio.exceptions import Error
 from gradio.i18n import I18nData
 
 if TYPE_CHECKING:
     from gradio.components import Timer
+
+SliderValue = Union[float, Tuple[float, float]]
 
 
 @document()
 class Slider(FormComponent):
     """
     Creates a slider that ranges from {minimum} to {maximum} with a step size of {step}.
+    If `range=True`, creates a dual-range slider for selecting a value range.
 
     Demos: sentence_builder, slider_release, interface_random_slider, blocks_random_slider
     """
@@ -33,7 +37,7 @@ class Slider(FormComponent):
         self,
         minimum: float = 0,
         maximum: float = 100,
-        value: float | Callable | None = None,
+        value: SliderValue | Callable | None = None,
         *,
         step: float | None = None,
         precision: int | None = None,
@@ -54,12 +58,13 @@ class Slider(FormComponent):
         preserved_by_key: list[str] | str | None = "value",
         randomize: bool = False,
         buttons: list[Literal["reset"]] | None = None,
+        range: bool = False,
     ):
         """
         Parameters:
             minimum: minimum value for slider. When used as an input, if a user provides a smaller value, a gr.Error exception is raised by the backend.
             maximum: maximum value for slider. When used as an input, if a user provides a larger value, a gr.Error exception is raised by the backend.
-            value: default value for slider. If a function is provided, the function will be called each time the app loads to set the initial value of this component. Ignored if randomized=True.
+            value: default value for slider. If `range=True`, this should be a tuple of (min_value, max_value). If a function is provided, the function will be called each time the app loads to set the initial value of this component. Ignored if randomized=True.
             step: increment between slider values.
             precision: Precision to round input/output to. If set to 0, will round to nearest integer and convert type to int. If None, no rounding happens.
             label: the label for this component, displayed above the component if `show_label` is `True` and is also used as the header if there are a table of examples for this component. If None and used in a `gr.Interface`, the label will be the name of the parameter this component corresponds to.
@@ -79,19 +84,41 @@ class Slider(FormComponent):
             preserved_by_key: A list of parameters from this component's constructor. Inside a gr.render() function, if a component is re-rendered with the same key, these (and only these) parameters will be preserved in the UI (if they have been changed by the user or an event listener) instead of re-rendered based on the values provided during constructor.
             randomize: If True, the value of the slider when the app loads is taken uniformly at random from the range given by the minimum and maximum.
             buttons: A list of buttons to show for the component. Currently, the only valid option is "reset". The "reset" button allows the user to reset the slider to its default value. By default, no buttons are shown.
+            range: If True, the slider will have two handles to select a range of values. The `value` parameter should be a tuple of (min_value, max_value) in this case.
         """
         self.minimum = minimum
         self.maximum = maximum
         self.precision = precision
+        self.range = range
+        
         if step is None:
             difference = maximum - minimum
             power = math.floor(math.log10(difference) - 2)
             self.step = 10**power
         else:
             self.step = step
+        
         self.buttons = buttons
+        
+        if range:
+            if value is None:
+                value = (minimum, maximum)
+            elif isinstance(value, (tuple, list)) and len(value) == 2:
+                value = (
+                    max(minimum, min(value[0], value[1])),
+                    min(maximum, max(value[0], value[1]))
+                )
+            else:
+                raise Error(
+                    f"When `range=True`, the `value` parameter must be a tuple of two numbers, but got: {value}"
+                )
+        
         if randomize:
-            value = self.get_random_value
+            if range:
+                value = self._get_random_range_value
+            else:
+                value = self.get_random_value
+        
         super().__init__(
             label=label,
             info=info,
@@ -112,45 +139,100 @@ class Slider(FormComponent):
         )
 
     def api_info(self) -> dict[str, Any]:
+        if self.range:
+            return {
+                "type": "array",
+                "items": {"type": "integer" if self.precision == 0 else "number"},
+                "description": f"tuple of two numeric values between {self.minimum} and {self.maximum}",
+            }
         return {
             "type": "integer" if self.precision == 0 else "number",
             "description": f"numeric value between {self.minimum} and {self.maximum}",
         }
 
     def example_payload(self) -> Any:
+        if self.range:
+            return (self.minimum, self.maximum)
         return self.minimum
 
     def example_value(self) -> Any:
+        if self.range:
+            return (self.minimum, self.maximum)
         return self.minimum
+
+    def _round_to_step(self, value: float) -> float:
+        n_decimals = max(str(self.step)[::-1].find("."), 0)
+        value = round(round(value / self.step) * self.step, n_decimals)
+        if n_decimals == 0:
+            value = int(value)
+        return value
 
     def get_random_value(self):
         n_steps = int((self.maximum - self.minimum) / self.step)
         step = random.randint(0, n_steps)
         value = self.minimum + step * self.step
-        # Round to number of decimals in step so that UI doesn't display long decimals
-        n_decimals = max(str(self.step)[::-1].find("."), 0)
-        if n_decimals:
-            value = round(value, n_decimals)
-        return value
+        return self._round_to_step(value)
 
-    def postprocess(self, value: float | None) -> float:
+    def _get_random_range_value(self) -> Tuple[float, float]:
+        n_steps = int((self.maximum - self.minimum) / self.step)
+        step1 = random.randint(0, n_steps - 1)
+        step2 = random.randint(step1 + 1, n_steps)
+        value1 = self.minimum + step1 * self.step
+        value2 = self.minimum + step2 * self.step
+        return (self._round_to_step(value1), self._round_to_step(value2))
+
+    def postprocess(
+        self, value: SliderValue | None
+    ) -> SliderValue:
         """
         Parameters:
-            value: Expects an {int} or {float} returned from function and sets slider value to it as long as it is within range (otherwise, sets to minimum value).
+            value: Expects an {int}, {float}, or tuple of two numbers returned from function.
         Returns:
-            The value of the slider within the range.
+            The value of the slider within the range. If `range=True`, returns a tuple.
         """
+        if self.range:
+            if value is None:
+                return (
+                    Number.round_to_precision(self.minimum, self.precision),
+                    Number.round_to_precision(self.maximum, self.precision)
+                )
+            if isinstance(value, (tuple, list)) and len(value) == 2:
+                min_val = max(self.minimum, min(value[0], value[1]))
+                max_val = min(self.maximum, max(value[0], value[1]))
+                return (
+                    Number.round_to_precision(min_val, self.precision),
+                    Number.round_to_precision(max_val, self.precision)
+                )
+            raise Error(
+                f"When `range=True`, the value must be a tuple of two numbers, but got: {value}"
+            )
         return Number.round_to_precision(
             self.minimum if value is None else value, self.precision
         )
 
-    def preprocess(self, payload: float) -> float:
+    def preprocess(
+        self, payload: SliderValue
+    ) -> SliderValue:
         """
         Parameters:
-            payload: slider value
+            payload: slider value (single number or tuple of two numbers if range=True)
         Returns:
-            Passes slider value as a {float} into the function.
+            Passes slider value into the function.
         """
+        if self.range:
+            if isinstance(payload, (tuple, list)) and len(payload) == 2:
+                min_val, max_val = payload
+                Number.raise_if_out_of_bounds(min_val, self.minimum, self.maximum)
+                Number.raise_if_out_of_bounds(max_val, self.minimum, self.maximum)
+                if min_val > max_val:
+                    min_val, max_val = max_val, min_val
+                return (
+                    Number.round_to_precision(min_val, self.precision),
+                    Number.round_to_precision(max_val, self.precision)
+                )
+            raise Error(
+                f"When `range=True`, the payload must be a tuple of two numbers, but got: {payload}"
+            )
         Number.raise_if_out_of_bounds(payload, self.minimum, self.maximum)
         return Number.round_to_precision(payload, self.precision)
 
