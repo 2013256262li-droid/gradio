@@ -32,11 +32,10 @@ if __name__ == "__main__":
         artifacts: list[str] = pyproject_toml["tool"]["hatch"]["build"]["artifacts"]
 
         def get_relative_path(path):
-            return (
-                os.path.abspath(Path(__file__).parent / path)
-                .replace(os.path.abspath(os.getcwd()), "")
-                .lstrip("/")
-            )
+            abs_path = os.path.abspath(Path(__file__).parent / path)
+            cwd = os.path.abspath(os.getcwd())
+            rel_path = abs_path.replace(cwd, "")
+            return rel_path.lstrip(os.sep).replace("\\", "/")
 
         for name in dir(module):
             value = getattr(module, name)
@@ -55,9 +54,10 @@ if __name__ == "__main__":
                     == get_relative_path(file_location / value.TEMPLATE_DIR)
                 ]
                 if len(found) == 0:
-                    artifact = "/" + (os.path.abspath(file_location / value.TEMPLATE_DIR)
-                        .replace(os.path.abspath(Path("..")), "")
-                        .lstrip("/"))
+                    abs_template_dir = os.path.abspath(file_location / value.TEMPLATE_DIR)
+                    parent_dir = os.path.abspath(Path(".."))
+                    rel_path = abs_template_dir.replace(parent_dir, "")
+                    artifact = "/" + rel_path.lstrip(os.sep).replace("\\", "/")
                     if artifact not in artifacts:
                         artifacts.append(artifact)
 

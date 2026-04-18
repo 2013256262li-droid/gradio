@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -17,11 +19,16 @@ def _get_npm(npm_install: str):
     if npm_install == "npm install":
         npm = shutil.which("npm")
         if not npm:
-            raise ValueError(
-                "By default, the install command uses npm to install "
-                "the frontend dependencies. Please install npm or pass your own install command "
-                "via the --npm-install option."
-            )
+            if sys.platform == "win32":
+                npm = shutil.which("npm.cmd")
+            if not npm:
+                raise ValueError(
+                    "By default, the install command uses npm to install "
+                    "the frontend dependencies. Please install npm or pass your own install command "
+                    "via the --npm-install option.\n"
+                    "On Windows, make sure Node.js is installed and npm is in your PATH. "
+                    "You may need to restart your terminal after installing Node.js."
+                )
         npm_install = f"{npm} install"
     return npm_install
 
@@ -35,9 +42,11 @@ def _get_executable_path(
     """Get the path to an executable, either from the provided path or from the PATH environment variable.
 
     The value of executable_path takes precedence in case the value in PATH is incorrect.
-    This should give more control to the developer in case their envrinment is not set up correctly.
+    This should give more control to the developer in case their environment is not set up correctly.
 
     If check_3 is True, we append 3 to the executable name to give python3 priority over python (same for pip).
+
+    On Windows, also checks for common extensions like .exe, .cmd, .bat.
     """
     if executable_path:
         if not Path(executable_path).exists() or not Path(executable_path).is_file():
@@ -45,12 +54,40 @@ def _get_executable_path(
                 f"The provided {executable} path ({executable_path}) does not exist or is not a file."
             )
         return executable_path
-    path = shutil.which(executable)
+
+    path = None
+    win_extensions = [".exe", ".cmd", ".bat", ".com"] if sys.platform == "win32" else []
+
     if check_3:
-        path = shutil.which(f"{executable}3") or path
+        path = shutil.which(f"{executable}3")
+        if not path and sys.platform == "win32":
+            for ext in win_extensions:
+                path = shutil.which(f"{executable}3{ext}")
+                if path:
+                    break
+
     if not path:
+        path = shutil.which(executable)
+        if not path and sys.platform == "win32":
+            for ext in win_extensions:
+                path = shutil.which(f"{executable}{ext}")
+                if path:
+                    break
+
+    if not path:
+        win_hint = ""
+        if sys.platform == "win32":
+            win_hint = (
+                f"\nOn Windows, make sure {executable} is installed and in your PATH.\n"
+                f"Common locations:\n"
+                f"  - Python: C:\\Python3xx\\ or %LOCALAPPDATA%\\Programs\\Python\\Python3xx\\\n"
+                f"  - Node.js/npm: C:\\Program Files\\nodejs\\\n"
+                f"After installation, restart your terminal for PATH changes to take effect."
+            )
         raise ValueError(
-            f"Could not find {executable}. Please ensure it is installed and in your PATH or pass the {cli_arg_name} parameter."
+            f"Could not find {executable}. "
+            f"Please ensure it is installed and in your PATH or pass the {cli_arg_name} parameter."
+            f"{win_hint}"
         )
     return path
 
@@ -79,8 +116,20 @@ def _install_command(
         f":construction_worker: Installing javascript... [grey37]({npm_install})[/]"
     )
     with set_directory(directory / "frontend"):
+        try:
+            if sys.platform == "win32":
+                npm_args = shlex.split(npm_install, posix=False)
+            else:
+                npm_args = shlex.split(npm_install)
+        except ValueError as e:
+            raise ValueError(
+                f"Failed to parse npm install command: {npm_install}\n"
+                f"Error: {e}\n"
+                "If your npm path contains spaces, make sure to quote it properly. "
+                "For example: --npm-install \"C:\\Program Files\\nodejs\\npm.cmd\" install"
+            ) from e
         pipe = subprocess.run(
-            npm_install.split(), capture_output=True, text=True, check=False
+            npm_args, capture_output=True, text=True, check=False
         )
         if pipe.returncode != 0:
             live.update(":red_square: NPM install [bold][red]failed[/][/]")

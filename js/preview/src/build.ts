@@ -14,6 +14,25 @@ interface BuildOptions {
 	python_path: string;
 }
 
+function to_posix(_path: string): string {
+	const isExtendedLengthPath = /^\\\\\?\\/.test(_path);
+	const hasNonAscii = /[^\u0000-\u0080]+/.test(_path);
+
+	if (isExtendedLengthPath || hasNonAscii) {
+		return _path;
+	}
+
+	return _path.replace(/\\/g, "/");
+}
+
+function to_file_url(path: string): string {
+	const posix_path = to_posix(path);
+	if (posix_path.startsWith("/")) {
+		return `file://${posix_path}`;
+	}
+	return `file:///${posix_path}`;
+}
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export async function make_build({
@@ -56,7 +75,7 @@ export async function make_build({
 				fs.existsSync(join(comp.frontend_dir, "gradio.config.js"))
 			) {
 				const m = await import(
-					join("file://" + comp.frontend_dir, "gradio.config.js")
+					to_file_url(join(comp.frontend_dir, "gradio.config.js"))
 				);
 
 				component_config.plugins = m.default.plugins || [];

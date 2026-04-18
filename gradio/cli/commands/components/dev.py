@@ -62,7 +62,14 @@ def _dev(
 
     node = shutil.which("node")
     if not node:
-        raise ValueError("node must be installed in order to run dev mode.")
+        node = shutil.which("node.exe")
+    if not node:
+        raise ValueError(
+            "Node.js must be installed to run dev mode.\n"
+            "Please install Node.js 20+ from https://nodejs.org/\n"
+            "On Windows, after installation, restart your terminal and ensure 'node' is in your PATH.\n"
+            "You can verify by running: node --version"
+        )
 
     python_path = _get_executable_path(
         "python", python_path, cli_arg_name="--python-path", check_3=True
@@ -79,8 +86,16 @@ def _dev(
     )
 
     if gradio_node_path.returncode != 0:
+        error_msg = gradio_node_path.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(
-            "Could not find `@gradio/preview`. Run `npm i -D @gradio/preview` in your frontend folder."
+            f"Could not find `@gradio/preview` in the frontend dependencies.\n"
+            f"This package is required for development mode.\n\n"
+            f"Please run the following command in your frontend folder:\n"
+            f"  [cyan]cd {component_directory / 'frontend'}[/]\n"
+            f"  [cyan]npm install --save-dev @gradio/preview[/]\n\n"
+            f"Or if you just created the component, make sure to run:\n"
+            f"  [cyan]gradio cc install[/]\n\n"
+            f"Error details: {error_msg if error_msg else 'N/A'}"
         )
 
     gradio_node_path = gradio_node_path.stdout.decode("utf-8").strip()
